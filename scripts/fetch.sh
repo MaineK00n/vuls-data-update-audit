@@ -36,6 +36,12 @@ fortinet-cvrf)
 	fi
 	"${VDU}" fetch fortinet-cvrf --dir "${dir}" --concurrency 1 --wait 3s "${ids[@]}"
 	;;
+microsoft-wsusscn2)
+	# The fetch unpacks wsusscn2.cab with cabextract, which vuls-data-db's
+	# fetch workflow installs for this target.
+	sudo apt-get update -qq && sudo apt-get install -y -qq cabextract
+	"${VDU}" fetch microsoft-wsusscn2 --dir "${dir}"
+	;;
 paloalto-json | paloalto-csaf)
 	# The advisory IDs come from paloalto-list, fetched here without auditing:
 	# its own job audits it.
