@@ -30,8 +30,13 @@ import (
 	"sync"
 )
 
-// maxSize bounds the documents compared, as both sides are held as trees.
-const maxSize = 256 << 20
+// chunkSize bounds the values compared as trees. A larger value, such as a
+// whole feed of several hundred megabytes, is compared member by member or
+// element by element, so that neither side is ever held whole as a tree.
+var chunkSize = 64 << 20
+
+// options are the decoder options both sides are read with.
+var options = []jsontext.Options{jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true)}
 
 func Unmarshal(in []byte, out any, opts ...json.Options) error {
 	if err := json.Unmarshal(in, out, opts...); err != nil {
@@ -110,26 +115,156 @@ func audit(in []byte, out any) {
 		write(dst, caller, typ, lost)
 	}()
 
-	if len(in) > maxSize {
-		lost[fmt.Sprintf("error\tskipped: document of %d bytes", len(in))]++
-		return
-	}
-	a, err := parse(jsontext.NewDecoder(bytes.NewReader(in), jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true)))
-	if err != nil {
-		lost["error\tparse original: "+err.Error()]++
-		return
-	}
 	bs, err := json.Marshal(out, json.Deterministic(true), jsontext.AllowInvalidUTF8(true))
 	if err != nil {
 		lost["error\tmarshal: "+err.Error()]++
 		return
 	}
-	b, err := parse(jsontext.NewDecoder(bytes.NewReader(bs), jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true)))
-	if err != nil {
-		lost["error\tparse round trip: "+err.Error()]++
-		return
+	if err := compare(in, bs, nil, lost); err != nil {
+		lost["error\t"+err.Error()]++
 	}
-	walk(a, b, nil, lost)
+}
+
+// compare records what of the input value a the round trip value b lost. A
+// pair that fits in chunkSize is compared as two trees; a larger one is split
+// into its members or elements, which are compared the same way in turn.
+func compare(a, b []byte, path []string, lost map[string]int) error {
+	if len(a) <= chunkSize && len(b) <= chunkSize {
+		an, err := parse(jsontext.NewDecoder(bytes.NewReader(a), options...))
+		if err != nil {
+			return fmt.Errorf("parse original: %w", err)
+		}
+		bn, err := parse(jsontext.NewDecoder(bytes.NewReader(b), options...))
+		if err != nil {
+			return fmt.Errorf("parse round trip: %w", err)
+		}
+		walk(an, bn, path, lost)
+		return nil
+	}
+
+	// As walk does, for the same cases.
+	switch ak, bk := jsontext.Value(a).Kind(), jsontext.Value(b).Kind(); ak {
+	case '{':
+		if bk != '{' {
+			if !rawZeroish(a) {
+				lost["definite\t"+pathString(path)+" (object decoded into non-object)"]++
+			}
+			return nil
+		}
+		akeys, avals, err := split(a)
+		if err != nil {
+			return fmt.Errorf("parse original: %w", err)
+		}
+		bkeys, bvals, err := split(b)
+		if err != nil {
+			return fmt.Errorf("parse round trip: %w", err)
+		}
+		index := make(map[string]int, len(bkeys))
+		for j, k := range bkeys {
+			if _, ok := index[k]; !ok {
+				index[k] = j
+			}
+		}
+		for i, k := range akeys {
+			p := append(slices.Clip(path), keyLabel(k))
+			j, ok := index[k]
+			if !ok {
+				if rawZeroish(avals[i]) {
+					lost["zeroish\t"+pathString(p)]++
+				} else {
+					lost["definite\t"+pathString(p)]++
+				}
+				continue
+			}
+			if err := compare(avals[i], bvals[j], p, lost); err != nil {
+				return err
+			}
+		}
+	case '[':
+		if bk != '[' {
+			if !rawZeroish(a) {
+				lost["definite\t"+pathString(path)+" (array decoded into non-array)"]++
+			}
+			return nil
+		}
+		_, avals, err := split(a)
+		if err != nil {
+			return fmt.Errorf("parse original: %w", err)
+		}
+		_, bvals, err := split(b)
+		if err != nil {
+			return fmt.Errorf("parse round trip: %w", err)
+		}
+		if len(avals) != len(bvals) {
+			lost["definite\t"+pathString(path)+" (array length changed)"]++
+			return nil
+		}
+		for i := range avals {
+			if err := compare(avals[i], bvals[i], append(slices.Clip(path), "*"), lost); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// split returns the members of an object, or the elements of an array (with
+// no names), as subslices of v, so that nothing is copied.
+func split(v []byte) ([]string, [][]byte, error) {
+	dec := jsontext.NewDecoder(bytes.NewReader(v), options...)
+	open, err := dec.ReadToken()
+	if err != nil {
+		return nil, nil, err
+	}
+	end := jsontext.Kind('}')
+	if open.Kind() == '[' {
+		end = ']'
+	}
+
+	var names []string
+	var vals [][]byte
+	for dec.PeekKind() != end {
+		if end == '}' {
+			tok, err := dec.ReadToken()
+			if err != nil {
+				return nil, nil, err
+			}
+			names = append(names, tok.String())
+		}
+		val, err := dec.ReadValue()
+		if err != nil {
+			return nil, nil, err
+		}
+		off := dec.InputOffset()
+		sub := v[off-int64(len(val)) : off]
+		if !bytes.Equal(sub, val) {
+			return nil, nil, fmt.Errorf("value before offset %d is not the value read", off)
+		}
+		vals = append(vals, sub)
+	}
+	if _, err := dec.ReadToken(); err != nil {
+		return nil, nil, err
+	}
+	return names, vals, nil
+}
+
+// rawZeroish is node.zeroish for a value not parsed into a node.
+func rawZeroish(v []byte) bool {
+	v = bytes.TrimSpace(v)
+	if len(v) == 0 {
+		return false
+	}
+	switch v[0] {
+	case '{', '[':
+		return len(v) >= 2 && len(bytes.TrimSpace(v[1:len(v)-1])) == 0
+	case 'n', 'f':
+		return true
+	case '"':
+		return string(v) == `""`
+	case '0':
+		return string(v) == "0"
+	}
+	return false
 }
 
 func write(dst, caller, typ string, lost map[string]int) {

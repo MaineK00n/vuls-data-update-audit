@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -96,5 +97,41 @@ func TestAudit(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("records = %q, want %q", got, want)
+	}
+}
+
+// TestCompareChunked checks that a value split into members and elements, as
+// one larger than chunkSize is, is compared exactly as the whole tree is.
+func TestCompareChunked(t *testing.T) {
+	for _, tt := range []struct{ name, a, b string }{
+		{"members", `{"id":"A","x":{"y":1,"z":[1,2]},"e":[],"n":null,"s":"","f":false,"o":{}}`, `{"id":"A","x":{"y":1}}`},
+		{"elements", `{"l":[{"a":1,"b":2},{"a":3,"b":{"c":[{"d":1}]}}]}`, `{"l":[{"a":1},{"a":3,"b":{"c":[{}]}}]}`},
+		{"length", `{"l":[1,2,3],"m":[[1],[2,3]]}`, `{"l":[1,2],"m":[[1],[2]]}`},
+		{"kinds", `{"o":{"k":1},"p":[1],"q":{},"r":[]}`, `{"o":"s","p":{"k":1},"q":1,"r":"x"}`},
+		{"keys", `{"CVE-2024-1":{"a":1,"b":2},"CVE-2024-2":{"a":1,"b":[]},"7372-1":{"c":"x"}}`, `{"7372-1":{},"CVE-2024-1":{"a":1},"CVE-2024-2":{"a":1}}`},
+		{"whitespace", " {\n\t\"a\" : [ {\"b\" : 1 , \"c\" : 2 } ] ,\n\"d\": { } }\n", `{"a":[{"b":1}]}`},
+		{"duplicates", `{"a":{"x":1},"a":{"y":2}}`, `{"a":{"y":2}}`},
+		{"top-level array", `[{"a":1,"b":2},{"a":2}]`, `[{"a":1},{"a":2}]`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			whole := make(map[string]int)
+			if err := compare([]byte(tt.a), []byte(tt.b), nil, whole); err != nil {
+				t.Fatal(err)
+			}
+
+			defer func(n int) { chunkSize = n }(chunkSize)
+			chunkSize = 0
+			chunked := make(map[string]int)
+			if err := compare([]byte(tt.a), []byte(tt.b), nil, chunked); err != nil {
+				t.Fatal(err)
+			}
+
+			if len(whole) == 0 {
+				t.Error("the case loses nothing, so it shows nothing")
+			}
+			if !maps.Equal(whole, chunked) {
+				t.Errorf("chunked = %v, whole = %v", chunked, whole)
+			}
+		})
 	}
 }
