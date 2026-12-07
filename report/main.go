@@ -349,8 +349,9 @@ func writeMarkdown(path, ref, commit string, jobs []job, rows []row) error {
 	w := bufio.NewWriter(f)
 
 	fmt.Fprintf(w, "# Data the fetch types drop\n\n")
-	fmt.Fprintf(w, "vuls-data-update `%s` (%s). Each fetch decoded upstream JSON as usual; every document was then encoded back from the Go value and compared with the input. ", ref, commit)
-	fmt.Fprintf(w, "Only JSON decodes are covered (not XML, YAML or HTML), and only paths and counts are recorded.\n\n")
+	fmt.Fprintf(w, "vuls-data-update `%s` (%s). Each fetch decoded upstream data as usual. ", ref, commit)
+	fmt.Fprintf(w, "A JSON document was then encoded back from the Go value and compared with the input; an XML document was walked against the type's xml tags, as encoding/xml reads them; a YAML document was decoded again with unknown keys refused. ")
+	fmt.Fprintf(w, "HTML, CSV and other formats are not covered, and only paths and counts are recorded.\n\n")
 
 	type tstat struct {
 		jobs, failed, docs               int
