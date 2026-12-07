@@ -11,6 +11,9 @@
 //   - kind "definite" names a path whose value the round trip lost,
 //   - kind "zeroish" names a lost path whose value was empty, false, 0 or
 //     null, which omitempty or omitzero may drop on purpose,
+//   - kind "inside" names a member or element under a definite one, with the
+//     kind of its value (object, array, string, number, boolean or null), so
+//     that what a lost value held is known without the value,
 //   - kind "error" reports a document the audit could not compare.
 //
 // Only paths and counts are written, never the values.
@@ -173,6 +176,9 @@ func compare(a, b []byte, path []string, lost map[string]int) error {
 					lost["zeroish\t"+pathString(p)]++
 				} else {
 					lost["definite\t"+pathString(p)]++
+					if err := insideRaw(avals[i], p, lost); err != nil {
+						return fmt.Errorf("parse original: %w", err)
+					}
 				}
 				continue
 			}
@@ -431,6 +437,7 @@ func walk(a, b *node, path []string, lost map[string]int) {
 					lost["zeroish\t"+pathString(p)]++
 				} else {
 					lost["definite\t"+pathString(p)]++
+					insideNode(a.vals[i], p, lost)
 				}
 				continue
 			}
@@ -451,4 +458,81 @@ func walk(a, b *node, path []string, lost map[string]int) {
 			walk(a.vals[i], b.vals[i], append(slices.Clip(path), "*"), lost)
 		}
 	}
+}
+
+// insideNode records the members and elements under a lost value, each with
+// the kind of its own value.
+func insideNode(n *node, path []string, lost map[string]int) {
+	switch n.kind {
+	case '{':
+		for i, k := range n.keys {
+			p := append(slices.Clip(path), keyLabel(k))
+			lost["inside\t"+pathString(p)+kindLabel(n.vals[i].kind)]++
+			insideNode(n.vals[i], p, lost)
+		}
+	case '[':
+		p := append(slices.Clip(path), "*")
+		for _, v := range n.vals {
+			lost["inside\t"+pathString(p)+kindLabel(v.kind)]++
+			insideNode(v, p, lost)
+		}
+	}
+}
+
+// insideRaw is insideNode for a value not parsed into a node, which it reads
+// as a stream, so that a large one is not held as a tree.
+func insideRaw(v []byte, path []string, lost map[string]int) error {
+	dec := jsontext.NewDecoder(bytes.NewReader(v), options...)
+	var walk func(path []string) error
+	walk = func(path []string) error {
+		switch dec.PeekKind() {
+		case '{', '[':
+			open, err := dec.ReadToken()
+			if err != nil {
+				return err
+			}
+			end := jsontext.Kind('}')
+			if open.Kind() == '[' {
+				end = ']'
+			}
+			for dec.PeekKind() != end {
+				p := append(slices.Clip(path), "*")
+				if end == '}' {
+					tok, err := dec.ReadToken()
+					if err != nil {
+						return err
+					}
+					p[len(p)-1] = keyLabel(tok.String())
+				}
+				lost["inside\t"+pathString(p)+kindLabel(byte(dec.PeekKind()))]++
+				if err := walk(p); err != nil {
+					return err
+				}
+			}
+			_, err = dec.ReadToken()
+			return err
+		default:
+			_, err := dec.ReadValue()
+			return err
+		}
+	}
+	return walk(path)
+}
+
+func kindLabel(k byte) string {
+	switch k {
+	case '{':
+		return " (object)"
+	case '[':
+		return " (array)"
+	case '"':
+		return " (string)"
+	case '0':
+		return " (number)"
+	case 't', 'f':
+		return " (boolean)"
+	case 'n':
+		return " (null)"
+	}
+	return ""
 }

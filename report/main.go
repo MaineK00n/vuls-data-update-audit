@@ -383,6 +383,8 @@ func writeMarkdown(path, ref, commit string, jobs []job, rows []row) error {
 			s.definite++
 		case r.kind == "zeroish":
 			s.zeroish++
+		case r.kind == "inside":
+			// What a dropped value held: listed in report.tsv only.
 		default:
 			s.errs++
 		}
@@ -438,7 +440,7 @@ func writeMarkdown(path, ref, commit string, jobs []job, rows []row) error {
 		s := stats[t]
 		fmt.Fprintf(w, "| %s | %d | %d | %d | %d | %d | %d | %d |\n", t, s.jobs, s.failed, s.docs, s.definite, s.zeroish, s.errs, s.ignored)
 	}
-	fmt.Fprintf(w, "\nZeroish paths held an empty, false, 0 or null value, which omitempty or omitzero may drop on purpose; ignored paths come from decodes that read part of a document on purpose (see ignore.tsv). Both are listed in report.tsv.\n")
+	fmt.Fprintf(w, "\nZeroish paths held an empty, false, 0 or null value, which omitempty or omitzero may drop on purpose; ignored paths come from decodes that read part of a document on purpose (see ignore.tsv). Both are listed in report.tsv, and so are the \"inside\" paths: the members, elements, attributes and text a dropped value held, named without their values.\n")
 
 	return w.Flush()
 }

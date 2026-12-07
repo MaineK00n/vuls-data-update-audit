@@ -73,6 +73,10 @@ var docRecords = []string{
 	"definite /root/definitions/definition/metadata/reference/@ref_url",
 	"definite /root/definitions/definition/metadata/title (repeated into one value)",
 	"definite /root/generator",
+	"inside /root/definitions/definition/advisory/issued/@date",
+	"inside /root/definitions/definition/metadata/description/#text",
+	"inside /root/generator/product",
+	"inside /root/generator/product/#text",
 	"seen ",
 	"zeroish /root/definitions/definition/metadata/empty",
 }
@@ -205,7 +209,7 @@ func TestCharset(t *testing.T) {
 	if got != want || got.Name != "café ééé" {
 		t.Errorf("decoded %+v, want %+v", got, want)
 	}
-	if lines, wantRecords := readLines(t, out), []string{"definite /doc/lost", "seen "}; !slices.Equal(lines, wantRecords) {
+	if lines, wantRecords := readLines(t, out), []string{"definite /doc/lost", "inside /doc/lost/#text", "seen "}; !slices.Equal(lines, wantRecords) {
 		t.Errorf("records:\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(wantRecords, "\n"))
 	}
 }
@@ -262,6 +266,8 @@ func TestShapeRules(t *testing.T) {
 		"definite /rules/item",
 		"definite /rules/one (repeated into one value)",
 		"definite /rules/when/@tz",
+		"inside /rules/any/#text",
+		"inside /rules/item/#text",
 		"seen ",
 		"zeroish /rules/when/sub",
 	}

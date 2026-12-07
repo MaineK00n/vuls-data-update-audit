@@ -112,6 +112,7 @@ func TestCompareChunked(t *testing.T) {
 		{"whitespace", " {\n\t\"a\" : [ {\"b\" : 1 , \"c\" : 2 } ] ,\n\"d\": { } }\n", `{"a":[{"b":1}]}`},
 		{"duplicates", `{"a":{"x":1},"a":{"y":2}}`, `{"a":{"y":2}}`},
 		{"top-level array", `[{"a":1,"b":2},{"a":2}]`, `[{"a":1},{"a":2}]`},
+		{"inside", `{"keep":1,"lost":{"list":[{"id":"x","n":1.5,"t":true,"z":null}],"obj":{"CVE-2024-1":"v"}}}`, `{"keep":1}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			whole := make(map[string]int)
@@ -133,5 +134,29 @@ func TestCompareChunked(t *testing.T) {
 				t.Errorf("chunked = %v, whole = %v", chunked, whole)
 			}
 		})
+	}
+}
+
+// TestInside checks what is recorded under a lost value: every member and
+// element, with the kind of its value, and never the value.
+func TestInside(t *testing.T) {
+	lost := make(map[string]int)
+	a := `{"keep":1,"lost":{"list":[{"id":"x","n":1.5,"t":true,"z":null},{"id":"y"}],"obj":{"CVE-2024-1":"v"}}}`
+	if err := compare([]byte(a), []byte(`{"keep":1}`), nil, lost); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{
+		"definite\t/lost":                  1,
+		"inside\t/lost/list (array)":       1,
+		"inside\t/lost/list/* (object)":    2,
+		"inside\t/lost/list/*/id (string)": 2,
+		"inside\t/lost/list/*/n (number)":  1,
+		"inside\t/lost/list/*/t (boolean)": 1,
+		"inside\t/lost/list/*/z (null)":    1,
+		"inside\t/lost/obj (object)":       1,
+		"inside\t/lost/obj/{key} (string)": 1,
+	}
+	if !maps.Equal(lost, want) {
+		t.Errorf("lost = %v, want %v", lost, want)
 	}
 }

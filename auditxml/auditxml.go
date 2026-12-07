@@ -14,8 +14,10 @@
 // The audit is active only when AUDIT_OUT names a file. It appends the JSON
 // lines of auditjson: kind "seen" (documents decoded per call site, to two
 // significant digits), "definite" (a dropped element, @attribute or #text),
-// "zeroish" (a dropped element that was empty) and "error". Only paths and
-// counts are written, never values.
+// "zeroish" (a dropped element that was empty), "inside" (the elements,
+// @attributes and #text inside a dropped element, so that what it held is
+// known without its values) and "error". Only paths and counts are written,
+// never values.
 //
 // Names are matched by their local part: namespaces are not compared.
 package auditxml
@@ -419,6 +421,7 @@ func (w *walker) feed(tok xml.Token) {
 		if ps == nil || ps.inner || ps.opaque {
 			if d := w.droppedFrame(); d != nil {
 				d.content = true
+				w.inside(path, t)
 			}
 			w.stack = append(w.stack, &frame{path: path})
 			return
@@ -432,6 +435,9 @@ func (w *walker) feed(tok xml.Token) {
 		}
 		if s == nil || s.skip {
 			w.stack = append(w.stack, &frame{path: path, dropped: true, content: len(attrs(t)) > 0})
+			for _, a := range attrs(t) {
+				w.lost["inside\t"+path+"/@"+a.Name.Local]++
+			}
 			return
 		}
 		if single {
@@ -467,6 +473,7 @@ func (w *walker) feed(tok xml.Token) {
 		case s == nil:
 			if d := w.droppedFrame(); d != nil {
 				d.content = true
+				w.lost["inside\t"+f.path+"/#text"]++
 			}
 		case !s.text && !s.inner && !s.opaque:
 			w.lost["definite\t"+f.path+"/#text"]++
@@ -484,6 +491,14 @@ func (w *walker) enter(f *frame, t xml.StartElement) {
 		if !f.shape.attrs[a.Name.Local] {
 			w.lost["definite\t"+f.path+"/@"+a.Name.Local]++
 		}
+	}
+}
+
+// inside records an element within a dropped one, with its attributes.
+func (w *walker) inside(path string, t xml.StartElement) {
+	w.lost["inside\t"+path]++
+	for _, a := range attrs(t) {
+		w.lost["inside\t"+path+"/@"+a.Name.Local]++
 	}
 }
 
