@@ -5,8 +5,9 @@
 // The audit is active only when AUDIT_OUT names a file; each decode then
 // appends JSON lines to it:
 //
-//   - kind "seen" counts the documents a call site decoded (written at the
-//     first and every 1000th, so the last count is a lower bound),
+//   - kind "seen" counts the documents a call site decoded (written with two
+//     significant digits: at 1 to 99, then every 10th to 999, every 100th to
+//     9999 and so on, so the last count is a lower bound within 10%),
 //   - kind "definite" names a path whose value the round trip lost,
 //   - kind "zeroish" names a lost path whose value was empty, false, 0 or
 //     null, which omitempty or omitzero may drop on purpose,
@@ -146,7 +147,7 @@ func write(dst, caller, typ string, lost map[string]int) {
 	var rs []record
 	k := caller + "\t" + typ
 	seen[k]++
-	if n := seen[k]; n == 1 || n%1000 == 0 {
+	if n := seen[k]; checkpoint(n) {
 		rs = append(rs, record{Caller: caller, Type: typ, Kind: "seen", Count: n})
 	}
 	for _, k := range slices.Sorted(maps.Keys(lost)) {
@@ -238,11 +239,25 @@ func (n *node) zeroish() bool {
 	return false
 }
 
-// keyLabel folds member names that look like data (IDs, versions, URLs) so
-// that one path stands for all of them. Names that are data but look like
-// words (package names, say) are folded later, by the report.
+// checkpoint reports whether the n-th document of a call site is counted
+// out loud, keeping two significant digits.
+func checkpoint(n int) bool {
+	step := 1
+	for m := n; m >= 100; m /= 10 {
+		step *= 10
+	}
+	return n%step == 0
+}
+
+// keyLabel folds member names that look like data (IDs, versions, dates,
+// URLs) so that one path stands for all of them, and keeps names such as
+// cvssV3_1 that a schema declares. Names that are data but look like words
+// (package names, say) are folded later, by the report.
 func keyLabel(k string) string {
-	if len(k) > 40 {
+	if k == "" || len(k) > 40 || strings.ContainsAny(k, ":/ ") {
+		return "{key}"
+	}
+	if k[0] >= '0' && k[0] <= '9' {
 		return "{key}"
 	}
 	digits := 0
@@ -251,7 +266,7 @@ func keyLabel(k string) string {
 			digits++
 		}
 	}
-	if digits >= 2 || strings.ContainsAny(k, ":/ ") {
+	if digits >= 4 || digits >= 2 && strings.ContainsAny(k, "-.") {
 		return "{key}"
 	}
 	return k

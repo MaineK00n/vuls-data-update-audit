@@ -57,6 +57,10 @@ jobs:
           go-version-file: vuls-data-update/go.mod
           cache-dependency-path: vuls-data-update/go.sum
 
+      - name: Test the audit tools
+        working-directory: audit
+        run: go test ./...
+
       - name: Route the fetchers' JSON decodes through auditjson
         working-directory: audit
         run: go run ./instrument ../vuls-data-update
