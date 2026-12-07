@@ -11,7 +11,9 @@ mkdir -p "${dir}"
 
 case "${TARGET}" in
 fedora-api)
-	"${VDU}" fetch fedora-api --dir "${dir}" --retry 10 "${ARG}"
+	# One release a job, as vuls-data-db runs it, with its --allow-empty: a
+	# release with no updates yet writes nothing.
+	"${VDU}" fetch fedora-api --dir "${dir}" --allow-empty --retry 10 "${ARG}"
 	;;
 fortinet-csaf)
 	# The advisories the RSS feed names, as vuls-data-db's regular run takes
