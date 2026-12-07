@@ -1,0 +1,207 @@
+name: Audit
+
+# Fetches every target of targets.txt with an instrumented vuls-data-update
+# and reports the JSON members its fetch types drop. Only paths and counts
+# leave the runners; the fetched data is thrown away.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: vuls-data-update ref to audit
+        required: true
+        default: main
+      targets:
+        description: Targets to run, space separated (empty runs targets.txt; fedora-api:<release> runs one release)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  GOEXPERIMENT: jsonv2
+
+jobs:
+  build:
+    name: Build the instrumented vuls-data-update
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
+    steps:
+      - name: Check out the audit tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          path: audit
+          persist-credentials: false
+
+      - name: Check out vuls-data-update
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          repository: MaineK00n/vuls-data-update
+          ref: ${{ inputs.ref }}
+          path: vuls-data-update
+          persist-credentials: false
+
+      - name: Record the commit
+        id: commit
+        run: echo "commit=$(git -C vuls-data-update rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v6
+        with:
+          go-version-file: vuls-data-update/go.mod
+          cache-dependency-path: vuls-data-update/go.sum
+
+      - name: Route the fetchers' JSON decodes through auditjson
+        working-directory: audit
+        run: go run ./instrument ../vuls-data-update
+
+      - name: Build
+        run: |
+          mkdir -p "${RUNNER_TEMP}/bin"
+          (cd vuls-data-update && go build -trimpath -o "${RUNNER_TEMP}/bin/vuls-data-update" ./cmd/vuls-data-update)
+          (cd audit && go build -trimpath -o "${RUNNER_TEMP}/bin/report" ./report)
+
+      - name: Upload the binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bin
+          path: ${{ runner.temp }}/bin
+          retention-days: 7
+          if-no-files-found: error
+
+  plan:
+    name: Plan the fetch jobs
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Check out the audit tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+
+      - name: Plan
+        id: plan
+        env:
+          TARGETS: ${{ inputs.targets }}
+        run: ./scripts/plan.sh >> "${GITHUB_OUTPUT}"
+
+  fetch:
+    name: ${{ matrix.name }}
+    needs: [build, plan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Free disk space
+        uses: AdityaGarg8/remove-unwanted-software@90e01b21170618765a73370fcc3abbd1684a7793 # v5
+        with:
+          remove-dotnet: "true"
+          remove-android: "true"
+          remove-haskell: "true"
+          remove-codeql: "true"
+          remove-docker-images: "true"
+          remove-cached-tools: "true"
+
+      - name: Check out the audit tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+
+      - name: Download the binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bin
+          path: ${{ runner.temp }}/bin
+
+      # A fetch that fails or runs out of time still reports what it decoded
+      # before it stopped.
+      - name: Fetch
+        id: fetch
+        continue-on-error: true
+        timeout-minutes: 320
+        env:
+          VDU: ${{ runner.temp }}/bin/vuls-data-update
+          TARGET: ${{ matrix.target }}
+          ARG: ${{ matrix.arg }}
+          WORK: ${{ runner.temp }}/work
+          AUDIT_OUT: ${{ runner.temp }}/audit.jsonl
+        run: |
+          chmod +x "${VDU}"
+          ./scripts/fetch.sh
+
+      - name: Summarize
+        id: summarize
+        if: ${{ always() }}
+        env:
+          NAME: ${{ matrix.name }}
+          TARGET: ${{ matrix.target }}
+          OUTCOME: ${{ steps.fetch.outcome }}
+        run: |
+          chmod +x "${RUNNER_TEMP}/bin/report"
+          mkdir -p summary
+          file="${NAME// /_}"
+          "${RUNNER_TEMP}/bin/report" summarize -name "${NAME}" -target "${TARGET}" -outcome "${OUTCOME}" "${RUNNER_TEMP}/audit.jsonl" > "summary/${file}.json"
+          echo "artifact=summary-${file}" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload the summary
+        if: ${{ always() && steps.summarize.outputs.artifact != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.summarize.outputs.artifact }}
+          path: summary
+          retention-days: 30
+          if-no-files-found: error
+
+  report:
+    name: Report
+    needs: [build, fetch]
+    if: ${{ always() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the audit tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+
+      - name: Download the binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bin
+          path: ${{ runner.temp }}/bin
+
+      - name: Download the summaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: summary-*
+          merge-multiple: true
+          path: summaries
+
+      - name: Merge
+        env:
+          REF: ${{ inputs.ref }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          chmod +x "${RUNNER_TEMP}/bin/report"
+          "${RUNNER_TEMP}/bin/report" merge -ignore ignore.tsv -ref "${REF}" -commit "${COMMIT}" -md report.md -tsv report.tsv summaries
+          # A job summary holds at most 1 MiB.
+          head -c 1000000 report.md >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload the report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report
+          path: |
+            report.md
+            report.tsv
+          retention-days: 90
+          if-no-files-found: error

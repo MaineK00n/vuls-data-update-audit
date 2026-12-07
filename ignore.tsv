@@ -1,0 +1,12 @@
+# Decodes that read part of a document on purpose. The report lists their
+# lines separately instead of as dropped members.
+# caller (file under pkg/fetch, prefix)	type (exact, or prefix ending in *)	path (exact, prefix ending in *, or *)	reason
+amazon/	*amazon.catalog	*	release catalog: only the releases are read
+debian/tracker/salsa/	*salsa.config	*	tracker config: only the fields the fetch needs are read
+fedora/api/	*api.releasePage	*	release list page: only the names are read
+fortinet/csaf/	*csaf.CSAF	/vulnerabilities/* (array decoded into non-array)	the custom unmarshaler flattens nested arrays on purpose
+microsoft/cvrf/	*cvrf.updates	/@odata.context	OData envelope
+mitre/attack/	*attack.object	*	STIX envelope, read to pick the object type
+mitre/capec/	*capec.object	*	STIX envelope, read to pick the object type
+nvd/feed/cve/	*struct {*	*	peek at lastModified before the full decode
+redhat/cve/	*[]cve.entry	*	list page: each CVE is fetched on its own
