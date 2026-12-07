@@ -24,6 +24,16 @@ fortinet-csaf)
 	fi
 	"${VDU}" fetch fortinet-csaf --dir "${dir}" --concurrency 1 --wait 1s "${ids[@]}"
 	;;
+fortinet-cvrf)
+	# As fortinet-csaf, with the wait vuls-data-db's fetch-fortinet-cvrf uses.
+	curl -fsS --retry 5 https://filestore.fortinet.com/fortiguard/rss/ir.xml -o "${WORK}/ir.xml"
+	mapfile -t ids < <(grep -o 'FG-IR-[0-9]*-[0-9]*' "${WORK}/ir.xml" | sort -u)
+	if ((${#ids[@]} == 0)); then
+		echo "::error::the RSS feed named no advisories" >&2
+		exit 1
+	fi
+	"${VDU}" fetch fortinet-cvrf --dir "${dir}" --concurrency 1 --wait 3s "${ids[@]}"
+	;;
 paloalto-json | paloalto-csaf)
 	# The advisory IDs come from paloalto-list, fetched here without auditing:
 	# its own job audits it.

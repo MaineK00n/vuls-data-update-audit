@@ -348,7 +348,7 @@ func writeMarkdown(path, ref, commit string, jobs []job, rows []row) error {
 	defer f.Close()
 	w := bufio.NewWriter(f)
 
-	fmt.Fprintf(w, "# Members the fetch types drop\n\n")
+	fmt.Fprintf(w, "# Data the fetch types drop\n\n")
 	fmt.Fprintf(w, "vuls-data-update `%s` (%s). Each fetch decoded upstream JSON as usual; every document was then encoded back from the Go value and compared with the input. ", ref, commit)
 	fmt.Fprintf(w, "Only JSON decodes are covered (not XML, YAML or HTML), and only paths and counts are recorded.\n\n")
 
@@ -393,13 +393,13 @@ func writeMarkdown(path, ref, commit string, jobs []job, rows []row) error {
 			withLoss = append(withLoss, t)
 		}
 	}
-	fmt.Fprintf(w, "%d targets in %d jobs. **Targets that drop members (%d)**: %s\n\n", len(stats), len(jobs), len(withLoss), strings.Join(withLoss, ", "))
+	fmt.Fprintf(w, "%d targets in %d jobs. **Targets that drop data (%d)**: %s\n\n", len(stats), len(jobs), len(withLoss), strings.Join(withLoss, ", "))
 	if len(failed) > 0 {
 		slices.Sort(failed)
 		fmt.Fprintf(w, "Fetches that did not finish (their results cover what they decoded before stopping): %s\n\n", strings.Join(failed, ", "))
 	}
 
-	fmt.Fprintf(w, "## Dropped members\n\n")
+	fmt.Fprintf(w, "## Dropped data\n\n")
 	for _, t := range withLoss {
 		fmt.Fprintf(w, "### %s\n\n| path | count | type | caller |\n|---|---:|---|---|\n", t)
 		for _, r := range rows {

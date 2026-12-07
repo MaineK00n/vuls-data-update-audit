@@ -10,3 +10,8 @@ mitre/attack/	*attack.object	*	STIX envelope, read to pick the object type
 mitre/capec/	*capec.object	*	STIX envelope, read to pick the object type
 nvd/feed/cve/	*struct {*	*	peek at lastModified before the full decode
 redhat/cve/	*[]cve.entry	*	list page: each CVE is fetched on its own
+amazon/	*amazon.repomd	*	repository index: only the updateinfo location is read
+fedora/updateinfo/	*updateinfo.repomd	*	repository index: only the updateinfo location is read
+fedora/api/xmlrpc/	*struct { Fault *	*	probe for an XML-RPC fault; the package's own decoder reads the values
+fortinet/csaf/	*struct { DocumentTitle *	*	probe for the document title
+microsoft/wsusscn2/	*wsusscn2.index	*	cab index: only the cab names are read

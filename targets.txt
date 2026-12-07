@@ -1,9 +1,12 @@
-# Targets to audit: the fetch-all targets of vulsio/vuls-data-db
-# (.github/workflows/fetch-all.yml, 2026-12-07) whose fetchers decode JSON,
-# without the ones that need secrets (cisco-*, nuclei-api, nvd-api-*,
-# variot-*, vulncheck-*). fedora-api expands to one job per Bodhi release;
-# fedora-api:<release> runs a single release.
+# Targets to audit: the targets of vulsio/vuls-data-db (.github/workflows/
+# fetch-all.yml and the dedicated fetch-*.yml, 2026-12-07) whose fetchers
+# decode JSON, XML or YAML, without the ones that need secrets (cisco-*,
+# nuclei-api, nvd-api-*, variot-*, vulncheck-*). fedora-api expands to one
+# job per Bodhi release; fedora-api:<release> runs a single release.
+alma-errata
 alma-osv
+alma-oval
+alma-updateinfo
 alpine-osv
 alpine-secdb
 alt-oval
@@ -12,6 +15,7 @@ android-osv
 anolis-oval
 arch
 bitnami-osv
+bottlerocket
 cargo-ghsa
 cargo-osv
 cert-bund-csaf
@@ -21,20 +25,33 @@ cisa-coun7er
 cisa-csaf
 cisa-kev
 composer-ghsa
+composer-glsa
 composer-osv
+conan-glsa
 debian-osv
+debian-oval
 debian-security-tracker-api
 debian-security-tracker-salsa
 echo-data
 echo-osv
 endoflife-date-api
+endoflife-date-products
+enisa-euvd-list
 enisa-kev
 erlang-ghsa
 erlang-osv
+exploit-exploitdb
 exploit-github
+fedora-api
+fedora-updateinfo
+fortinet-csaf
+fortinet-cvrf
+freebsd
+gentoo
 ghactions-osv
 git-osv
 golang-ghsa
+golang-glsa
 golang-osv
 haskell-ghc-osv
 haskell-hackage-osv
@@ -46,37 +63,50 @@ k8s-osv
 linux-osv
 mageia-osv
 maven-ghsa
+maven-glsa
 maven-osv
 microsoft-advisory
+microsoft-azure-oval
 microsoft-csaf
 microsoft-cvrf
 microsoft-deployment
 microsoft-product
 microsoft-vulnerability
+microsoft-wsusscn2
 minimos-osv
 minimos-secdb
 mitre-attack
 mitre-capec
 mitre-cve-v5
+mitre-cwe
 mitre-emb3d
 msf
 ncsc-csaf
 nozominetworks-csaf
 npm-ghsa
+npm-glsa
 npm-osv
+nuclei-repository
 nuget-ghsa
+nuget-glsa
 nuget-osv
 nvd-feed-cpe-v2
 nvd-feed-cpematch-v2
 nvd-feed-cve-v2
 openeuler-csaf
+openeuler-cvrf
 openssh-security
 openssl-secjson
+oracle-linux
 oss-fuzz-osv
 ox-csaf
+paloalto-csaf
+paloalto-json
 paloalto-list
 photon-cve
+photon-oval
 pip-ghsa
+pip-glsa
 pip-osv
 pub-ghsa
 pub-osv
@@ -90,24 +120,24 @@ redhat-vex-v1
 redhat-vex-v2
 rocky-errata
 rocky-osv
+rocky-updateinfo
 rootio
 rubygems-ghsa
+rubygems-glsa
 rubygems-osv
 sick-csaf
 siemens-csaf
 suse-csaf
 suse-csaf-vex
+suse-cvrf
+suse-cvrf-cve
 suse-osv
+suse-oval
 swift-ghsa
 swift-osv
 ubuntu-osv
+ubuntu-oval
 ubuntu-usndb
 ubuntu-vex
 wolfi-osv
 wolfi-secdb
-alma-errata
-enisa-euvd-list
-fedora-api
-fortinet-csaf
-paloalto-json
-paloalto-csaf

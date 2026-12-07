@@ -1,8 +1,9 @@
 name: Audit
 
 # Fetches every target of targets.txt with an instrumented vuls-data-update
-# and reports the JSON members its fetch types drop. Only paths and counts
-# leave the runners; the fetched data is thrown away.
+# and reports the JSON members, XML elements, attributes and text, and YAML
+# keys its fetch types drop. Only paths and counts leave the runners; the
+# fetched data is thrown away.
 
 on:
   workflow_dispatch:
@@ -61,7 +62,7 @@ jobs:
         working-directory: audit
         run: go test ./...
 
-      - name: Route the fetchers' JSON decodes through auditjson
+      - name: Route the fetchers' decodes through auditjson, auditxml and audityaml
         working-directory: audit
         run: go run ./instrument ../vuls-data-update
 
