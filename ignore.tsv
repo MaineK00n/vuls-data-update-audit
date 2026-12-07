@@ -15,3 +15,4 @@ fedora/updateinfo/	*updateinfo.repomd	*	repository index: only the updateinfo lo
 fedora/api/xmlrpc/	*struct { Fault *	*	probe for an XML-RPC fault; the package's own decoder reads the values
 fortinet/csaf/	*struct { DocumentTitle *	*	probe for the document title
 microsoft/wsusscn2/	*wsusscn2.index	*	cab index: only the cab names are read
+openssh/security/	*security.nvdResponse	*	NVD API answer: only the CVE IDs and the total are read
