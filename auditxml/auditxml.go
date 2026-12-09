@@ -294,10 +294,59 @@ func multi(t reflect.Type) bool {
 
 // addFields follows getTypeInfo and structFieldInfo of encoding/xml.
 func addFields(s *shape, t reflect.Type) {
+	for _, f := range fieldsOf(t) {
+		switch f.mode {
+		case "any,attr":
+			s.anyAttr = true
+		case "attr":
+			s.attrs[f.name] = true
+		case "chardata", "cdata":
+			s.text = true
+		case "innerxml":
+			s.inner = true
+		case "comment":
+		case "any":
+			if s.anyChild == nil {
+				s.anyChild = shapeOf(f.typ)
+				s.anySingle = !multi(f.typ)
+			}
+		default:
+			cur := s
+			for _, p := range f.parents {
+				next, ok := cur.children[p]
+				if !ok {
+					next = newShape()
+					cur.children[p] = next
+				}
+				cur = next
+			}
+			if _, ok := cur.children[f.name]; !ok {
+				cur.children[f.name] = shapeOf(f.typ)
+				cur.single[f.name] = !multi(f.typ)
+			}
+		}
+	}
+}
+
+// field is a struct field that encoding/xml decodes into.
+type field struct {
+	typ     reflect.Type
+	depth   int    // 1 for a field of the type, 2 for one of a struct it embeds, and so on
+	mode    string // element, attr, any,attr, chardata, cdata, innerxml, comment or any
+	xmlns   string
+	parents []string // the elements above an element field: "a>b>c" has a and b
+	name    string
+}
+
+// fieldsOf lists the fields of the struct type t as getTypeInfo of
+// encoding/xml does. The fields of an embedded struct count as the type's
+// own, one level deeper, so a field of the type takes the place of a field
+// of an embedded struct with the same name, wherever each is declared.
+func fieldsOf(t reflect.Type) []field {
+	var fs []field
 	for i := range t.NumField() {
 		f := t.Field(i)
-		tag := f.Tag.Get("xml")
-		if tag == "-" {
+		if f.Tag.Get("xml") == "-" {
 			continue
 		}
 		if f.Anonymous {
@@ -306,64 +355,103 @@ func addFields(s *shape, t reflect.Type) {
 				ft = ft.Elem()
 			}
 			if ft.Kind() == reflect.Struct {
-				addFields(s, ft) // embedded whatever its tag says
+				for _, inner := range fieldsOf(ft) { // embedded whatever its tag says
+					inner.depth++
+					fs = addField(fs, inner)
+				}
 				continue
 			}
 		}
 		if !f.IsExported() || f.Name == "XMLName" {
 			continue
 		}
+		fs = addField(fs, parseField(f))
+	}
+	return fs
+}
 
-		name, flags, _ := strings.Cut(tag, ",")
-		if i := strings.Index(name, " "); i >= 0 {
-			name = name[i+1:] // "namespace-URL name"
-		}
-		fl := make(map[string]bool)
-		for x := range strings.SplitSeq(flags, ",") {
-			fl[x] = true
-		}
+// parseField reads the xml tag of f as structFieldInfo of encoding/xml does.
+func parseField(f reflect.StructField) field {
+	name, flags, _ := strings.Cut(f.Tag.Get("xml"), ",")
+	fd := field{typ: f.Type, depth: 1, mode: "element"}
+	if i := strings.Index(name, " "); i >= 0 {
+		fd.xmlns, name = name[:i], name[i+1:] // "namespace-URL name"
+	}
+	fl := make(map[string]bool)
+	for x := range strings.SplitSeq(flags, ",") {
+		fl[x] = true
+	}
+	switch {
+	case fl["attr"] && fl["any"]:
+		fd.mode = "any,attr"
+	case fl["attr"]:
+		fd.mode = "attr"
+	case fl["chardata"]:
+		fd.mode = "chardata"
+	case fl["cdata"]:
+		fd.mode = "cdata"
+	case fl["innerxml"]:
+		fd.mode = "innerxml"
+	case fl["comment"]:
+		fd.mode = "comment"
+	case fl["any"]:
+		fd.mode = "any"
+	}
+	if name == "" {
+		fd.name = defaultName(f)
+		return fd
+	}
+	path := strings.Split(name, ">")
+	if path[0] == "" {
+		path[0] = f.Name // ">b" is "Field>b"
+	}
+	fd.parents, fd.name = path[:len(path)-1], path[len(path)-1]
+	return fd
+}
 
-		switch {
-		case fl["attr"] && fl["any"]:
-			s.anyAttr = true
-		case fl["attr"]:
-			if name == "" {
-				name = defaultName(f)
-			}
-			s.attrs[name] = true
-		case fl["chardata"], fl["cdata"]:
-			s.text = true
-		case fl["innerxml"]:
-			s.inner = true
-		case fl["comment"]:
-		case fl["any"]:
-			if s.anyChild == nil {
-				s.anyChild = shapeOf(f.Type)
-				s.anySingle = !multi(f.Type)
-			}
-		default:
-			path := []string{defaultName(f)}
-			if name != "" {
-				path = strings.Split(name, ">")
-				if path[0] == "" {
-					path[0] = f.Name // ">b" is "Field>b"
-				}
-			}
-			cur := s
-			for _, p := range path[:len(path)-1] {
-				next, ok := cur.children[p]
-				if !ok {
-					next = newShape()
-					cur.children[p] = next
-				}
-				cur = next
-			}
-			leaf := path[len(path)-1]
-			if _, ok := cur.children[leaf]; !ok {
-				cur.children[leaf] = shapeOf(f.Type)
-				cur.single[leaf] = !multi(f.Type)
-			}
+// addField adds f to fs as addFieldInfo of encoding/xml does. Two fields of
+// one mode clash when they take the same element, or when one takes an
+// element on the path of the other. The shallower of the two is kept. If they
+// are as deep, encoding/xml decodes nothing into the type, so which one stays
+// does not matter.
+func addField(fs []field, f field) []field {
+	var clashes []int
+	for i, o := range fs {
+		if o.mode == f.mode && (o.xmlns == "" || f.xmlns == "" || o.xmlns == f.xmlns) && clash(o, f) {
+			clashes = append(clashes, i)
 		}
+	}
+	if len(clashes) == 0 {
+		return append(fs, f)
+	}
+	for _, i := range clashes {
+		if fs[i].depth <= f.depth {
+			return fs
+		}
+	}
+	kept := make([]field, 0, len(fs))
+	for i, o := range fs {
+		if !slices.Contains(clashes, i) {
+			kept = append(kept, o)
+		}
+	}
+	return append(kept, f)
+}
+
+// clash reports whether the paths of two fields collide, as addFieldInfo of
+// encoding/xml decides it.
+func clash(a, b field) bool {
+	n := min(len(a.parents), len(b.parents))
+	if !slices.Equal(a.parents[:n], b.parents[:n]) {
+		return false
+	}
+	switch {
+	case len(a.parents) > len(b.parents):
+		return a.parents[len(b.parents)] == b.name
+	case len(a.parents) < len(b.parents):
+		return b.parents[len(a.parents)] == a.name
+	default:
+		return a.name == b.name && a.xmlns == b.xmlns
 	}
 }
 

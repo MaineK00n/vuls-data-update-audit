@@ -276,6 +276,60 @@ func TestShapeRules(t *testing.T) {
 	}
 }
 
+// Shadowed is embedded by shadowing, whose fields take the place of its
+// fields of the same names, as the shallower fields do in encoding/xml.
+type Shadowed struct {
+	Note struct {
+		Lang string `xml:"lang,attr"`
+		Text string `xml:",chardata"`
+	} `xml:"note"`
+	Items struct {
+		Kind string  `xml:"kind,attr"`
+		Item *string `xml:"item"`
+	} `xml:"items"`
+	Leaf string `xml:"path>leaf"`
+	Kept string `xml:"kept"`
+}
+
+type shadowing struct {
+	XMLName xml.Name `xml:"shadowing"`
+	Note    struct {
+		Text string `xml:",chardata"`
+	} `xml:"note"` // declared before the embedded struct
+	Shadowed
+	Items struct {
+		Item []string `xml:"item"`
+	} `xml:"items"` // declared after it
+	Path string `xml:"path"` // the element that the embedded path>leaf goes through
+}
+
+const shadowingDoc = `<shadowing>
+  <note lang="en">text</note>
+  <items kind="k"><item>1</item><item>2</item></items>
+  <path>p<leaf>x</leaf></path>
+  <kept>k</kept>
+</shadowing>`
+
+func TestShadowing(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "audit.jsonl")
+	t.Setenv("AUDIT_OUT", out)
+
+	var s shadowing
+	if err := Unmarshal([]byte(shadowingDoc), &s); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"definite /shadowing/items/@kind",
+		"definite /shadowing/note/@lang",
+		"definite /shadowing/path/leaf",
+		"inside /shadowing/path/leaf/#text",
+		"seen ",
+	}
+	if lines := readLines(t, out); !slices.Equal(lines, want) {
+		t.Errorf("records:\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 // The walk agrees with encoding/xml: taking out what it reports as dropped
 // leaves the decoded value as it was, and taking out anything else changes
 // it.
@@ -287,6 +341,7 @@ func TestAgreesWithEncodingXML(t *testing.T) {
 	}{
 		{"doc", doc, reflect.TypeFor[root]()},
 		{"rules", rulesDoc, reflect.TypeFor[rules]()},
+		{"shadowing", shadowingDoc, reflect.TypeFor[shadowing]()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := filepath.Join(t.TempDir(), "audit.jsonl")
